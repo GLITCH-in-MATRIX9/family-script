@@ -20,9 +20,16 @@ const CATEGORIES: Array<{ value: TimelineCategory; label: string }> = [
 const CACHE_MS = 60_000;
 const timelineCache = new Map<string, { at: number; events: TimelineEvent[]; canEdit: boolean }>();
 
-export default function TimelineTab({ treeId, node, model, rels, profile, onRetryProfile, onTreeChanged }: TabContext) {
+export function invalidateTimeline(treeId: string, nodeId: string) {
+  for (const key of timelineCache.keys()) {
+    if (key.startsWith(`${treeId}:${nodeId}:`)) timelineCache.delete(key);
+  }
+}
+
+export default function TimelineTab({ treeId, node, model, rels, profile, onRetryProfile, onTreeChanged, readOnly }: TabContext) {
   const [events, setEvents] = useState<TimelineEvent[]>([]);
-  const [canEdit, setCanEdit] = useState(false);
+  const [allowed, setCanEdit] = useState(false);
+  const canEdit = !readOnly && allowed;
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   // null = closed; { event: null } = add; { event } = edit a custom event or correct a derived one.

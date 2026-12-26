@@ -1,6 +1,7 @@
 // src/modules/tree/tree.service.ts
 
 import slugify from "slugify";
+import { invitationSender, usernamePattern } from "@/lib/username";
 
 import { env } from "@/config/env";
 import { assertEmailDeliveryConfigured, EmailConfigurationError, sendTreeInvitationEmail } from "@/lib/email";
@@ -105,18 +106,40 @@ function getEmailDeliveryDiagnostics(error: unknown) {
   const firstProviderError =
     Array.isArray(nestedErrors) && isRecord(nestedErrors[0]) ? nestedErrors[0] : null;
 
+  const cause = isRecord(errorRecord?.cause) ? errorRecord.cause : null;
+  const details = providerError?.details;
+  const detail = Array.isArray(details) ? details.find(item => isRecord(item) && typeof item.reason === "string") : null;
+  const reason = detail?.reason ?? firstProviderError?.reason;
+  const code = cause?.code ?? errorRecord?.code;
+  const status = response?.status ?? errorRecord?.status;
+
+  // Never log the Google request, OAuth credentials, raw message or recipient.
   return {
     errorType: error instanceof Error ? error.name : "UnknownError",
-    ...(typeof errorRecord?.code === "string" ? { code: errorRecord.code } : {}),
-    ...(typeof response?.status === "number" ? { status: response.status } : {}),
+    ...(typeof code === "string" ? { code } : {}),
+    ...(typeof status === "number" ? { status } : {}),
     ...(typeof data?.error === "string" ? { providerCode: data.error } : {}),
     ...(typeof providerError?.status === "string"
       ? { providerStatus: providerError.status }
       : {}),
-    ...(typeof firstProviderError?.reason === "string"
-      ? { providerReason: firstProviderError.reason }
-      : {}),
+    ...(typeof reason === "string" ? { providerReason: reason } : {}),
   };
+}
+
+function deliveryAdvice(info: ReturnType<typeof getEmailDeliveryDiagnostics>) {
+  if (info.providerCode === "invalid_grant" || info.providerCode === "invalid_client" || info.status === 401)
+    return "Google rejected the sender credentials. An administrator needs to reconnect Gmail.";
+  if (info.providerReason === "SERVICE_DISABLED" || info.providerReason === "accessNotConfigured")
+    return "The Gmail API is disabled for the configured Google project.";
+  if (info.status === 429 || /limit|quota/i.test(info.providerReason ?? ""))
+    return "Gmail's sending limit was reached. Please retry later.";
+  if (info.status === 403)
+    return "Google denied access to send email. An administrator needs to check Gmail permissions.";
+  if (info.status === 400)
+    return "Gmail rejected the message. Check the recipient address before retrying.";
+  if (info.status || info.code || info.errorType === "GaxiosError")
+    return "Delivery could not be confirmed. Check your inbox before retrying.";
+  return "Email delivery failed. Please retry or contact support.";
 }
 
 function normalizedNodeNames(node: Pick<TreeNode, "displayName" | "firstName" | "middleName" | "lastName">) {
@@ -243,6 +266,32 @@ export class TreeService {
   /** Public permission guard for routes that upload assets before attaching them to a node. */
   async assertCanEditTree(treeId: string, userId: string, action = "edit this tree") {
     await this.requireRole(treeId, userId, canEditTree, action);
+  }
+
+  async assertCanSuggestProfile(treeId: string, userId: string) {
+    await this.requireRole(
+      treeId,
+      userId,
+      (role) => role === TreeMemberRole.CONTRIBUTOR,
+      "suggest profile changes in this tree",
+    );
+  }
+
+  async assertCanUploadProfileSuggestion(treeId: string, userId: string) {
+    await this.requireRole(
+      treeId,
+      userId,
+      (role) => canEditTree(role) || role === TreeMemberRole.CONTRIBUTOR,
+      "add profile photos to this tree",
+    );
+  }
+
+  async getProfileSuggestionAccess(treeId: string, userId: string) {
+    const { role } = await this.loadTreeWithRole(treeId, userId);
+    return {
+      canSuggest: role === TreeMemberRole.CONTRIBUTOR,
+      canReview: canEditTree(role),
+    };
   }
 
   /**
@@ -422,7 +471,7 @@ export class TreeService {
     const fields = { ...data };
     delete fields.linkedUserId;
  
-    return this.treeRepository.updateNode(nodeId, fields);
+    return this.treeRepository.updateNodeWithHistory(treeId, nodeId, userId, fields);
   }
  
   /**
@@ -491,6 +540,9 @@ export class TreeService {
       throw new RelationshipAlreadyExistsError();
     }
  
+    if (data.type === "SIBLING" || data.type === "PARENT") {
+      return this.treeRepository.createFamilyLink(treeId, userId, data);
+    }
     return this.treeRepository.createRelationship(treeId, userId, data);
   }
  
@@ -524,21 +576,7 @@ export class TreeService {
    * to those involving a specific node.
    */
   async getTreeRelationships(treeId: string, userId: string, nodeId?: string) {
-    await this.getTreeById(treeId, userId);
-    const [nodes, relationships] = await Promise.all([
-      this.treeRepository.findNodesByTree(treeId),
-      this.treeRepository.findRelationshipsByTree(treeId, nodeId),
-    ]);
-    const overlay = await this.getSharedNodeLinkOverlay(treeId, userId, nodes, relationships);
-    return [
-      ...relationships,
-      ...overlay.relationships.filter(
-        (relationship) =>
-          !nodeId ||
-          relationship.sourceNodeId === nodeId ||
-          relationship.targetNodeId === nodeId,
-      ),
-    ];
+    return (await this.getTreeData(treeId, userId, nodeId)).relationships;
   }
 
   async getTreeData(treeId: string, userId: string, nodeId?: string) {
@@ -558,7 +596,8 @@ export class TreeService {
             relationship.sourceNodeId === nodeId ||
             relationship.targetNodeId === nodeId,
         ),
-      ],
+      ].map(link => link.type === RelationshipType.SPOUSE && link.label === "Marriage ended by death"
+        ? { ...link, label: "Widowed" } : link),
       matchCandidates: overlay.matchCandidates,
       canReviewSharedNodeMatches: canEditTree(role),
     };
@@ -836,25 +875,36 @@ export class TreeService {
 
     return { nodes, relationships, linkedRootIds, matchCandidates };
   }
- 
-  /**
-   * Updates an existing relationship (status/dates/notes only —
-   * changing source/target/type is treated as delete + recreate).
-   */
+
   async updateRelationship(
     treeId: string,
     relationshipId: string,
     userId: string,
     data: UpdateRelationshipInput
   ) {
-    await this.requireRole(treeId, userId, canEditTree, "edit relationships in this tree");
+    const tree = await this.requireRole(treeId, userId, canEditTree, "edit relationships in this tree");
     const existing = await this.findRelationshipOrThrow(treeId, relationshipId);
-
+    const { connection, ...metadata } = data;
+    if (connection) {
+      if (!RELATIONSHIP_TYPES_BY_TREE_TYPE[tree.type].includes(connection.type)) {
+        throw new InvalidRelationshipTypeError(connection.type, tree.type);
+      }
+      const pair = new Set([existing.sourceNodeId, existing.targetNodeId]);
+      if (!pair.has(connection.sourceNodeId) || !pair.has(connection.targetNodeId) ||
+          connection.sourceNodeId === connection.targetNodeId) {
+        throw new InvalidTreeOperationError("Keep the same two people when editing a relationship.");
+      }
+      return this.treeRepository.changeConnection(existing, {
+        ...metadata, ...connection,
+        parentKind: connection.parentKind ?? null,
+        label: connection.label ?? null,
+      });
+    }
     if (data.label !== undefined && existing.type !== RelationshipType.OTHER) {
       throw new InvalidTreeOperationError("A label can only be set on an OTHER relationship.");
     }
  
-    return this.treeRepository.updateRelationship(relationshipId, data);
+    return this.treeRepository.updateRelationship(relationshipId, metadata);
   }
  
   /**
@@ -907,7 +957,7 @@ export class TreeService {
  
     await this.getTreeNodeById(treeId, nodeId);
  
-    return this.treeRepository.upsertFamilyProfile(nodeId, data);
+    return this.treeRepository.upsertFamilyProfileWithHistory(treeId, nodeId, userId, data);
   }
 
    // ===== ORGANIZATION PROFILE =====
@@ -1049,7 +1099,12 @@ export class TreeService {
       throw new InsufficientPermissionsError("invite contributors");
     }
 
-    return tree;
+    const inviter = await this.treeRepository.findUserById(userId);
+    if (!inviter) throw new UserNotFoundError();
+    if (!inviter.username || !usernamePattern.test(inviter.username)) {
+      throw new InvalidInvitationInputError("Choose a unique username before sending invitations.");
+    }
+    return { tree, inviter };
   }
 
   private getInvitationUrl(token: string) {
@@ -1068,7 +1123,7 @@ export class TreeService {
   private async sendContributorInvitationEmail(
     invitation: Invitation,
     treeName: string,
-    inviterName: string,
+    inviter: {name:string;username:string|null;email:string},
     invitationUrl?: string,
   ) {
     if (!invitation.email) {
@@ -1078,7 +1133,8 @@ export class TreeService {
     try {
       await sendTreeInvitationEmail({
         email: invitation.email,
-        inviterName,
+        inviterName: invitationSender(inviter),
+        inviterEmail: inviter.email,
         treeName,
         role: invitation.role,
         kind: invitation.kind,
@@ -1086,16 +1142,14 @@ export class TreeService {
         expiresAt: invitation.expiresAt,
       });
     } catch (error) {
-      console.error("[tree.invitation] Email delivery failed.", {
-        invitationId: invitation.id,
-        ...getEmailDeliveryDiagnostics(error),
-      });
-      throw new InvitationEmailDeliveryError(
-        invitation.id,
-        invitation.kind === InvitationKind.NODE_LINK
-          ? "The profile link request is saved in the invitee's dashboard, but its email notification could not be delivered."
-          : undefined,
-      );
+      const info = getEmailDeliveryDiagnostics(error);
+      console.error("[tree.invitation] Email delivery failed. " + JSON.stringify({
+        invitationId: invitation.id, ...info,
+      }));
+      const saved = invitation.kind === InvitationKind.NODE_LINK
+        ? "The profile link request is saved in the invitee's dashboard."
+        : "The invitation is saved.";
+      throw new InvitationEmailDeliveryError(invitation.id, saved + " " + deliveryAdvice(info));
     }
   }
 
@@ -1104,7 +1158,7 @@ export class TreeService {
     invitedById: string,
     data: InviteContributorInput
   ) {
-    const tree = await this.getTreeForInvitation(treeId, invitedById);
+    const { tree, inviter } = await this.getTreeForInvitation(treeId, invitedById);
  
     const emailInput = data.email?.trim().toLowerCase();
     if (Boolean(emailInput) === Boolean(data.invitedUserId)) {
@@ -1123,10 +1177,6 @@ export class TreeService {
       throw new UserNotFoundError();
     }
 
-    const inviter = await this.treeRepository.findUserById(invitedById);
-    if (!inviter) {
-      throw new UserNotFoundError();
-    }
 
     const email = (invitee?.email ?? emailInput)?.trim().toLowerCase();
 
@@ -1134,7 +1184,7 @@ export class TreeService {
       throw new InvalidInvitationInputError("The invitation recipient could not be resolved.");
     }
 
-    if (inviter && email === inviter.email.toLowerCase()) {
+    if (email === inviter.email.toLowerCase()) {
       throw new CannotInviteSelfError();
     }
 
@@ -1178,7 +1228,7 @@ export class TreeService {
     await this.sendContributorInvitationEmail(
       invitation,
       tree.name,
-      inviter.name,
+      inviter,
       invitationUrl,
     );
 
@@ -1190,7 +1240,7 @@ export class TreeService {
     invitedById: string,
     data: ReturnType<typeof inviteNodeLinkSchema.parse>,
   ) {
-    const tree = await this.getTreeForInvitation(treeId, invitedById);
+    const { tree, inviter } = await this.getTreeForInvitation(treeId, invitedById);
     if (tree.type !== TreeType.FAMILY) {
       throw new InvalidInvitationInputError("People can only be linked in a family tree.");
     }
@@ -1210,9 +1260,6 @@ export class TreeService {
 
     if (!invitee) throw new UserNotFoundError();
     if (invitee.id === invitedById) throw new CannotInviteSelfError();
-
-    const inviter = await this.treeRepository.findUserById(invitedById);
-    if (!inviter) throw new UserNotFoundError();
 
     if (await this.treeRepository.findNodeByLinkedUser(treeId, invitee.id)) {
       throw new NodeAlreadyLinkedError();
@@ -1267,7 +1314,7 @@ export class TreeService {
     await this.sendContributorInvitationEmail(
       invitation,
       tree.name,
-      inviter.name,
+      inviter,
     );
 
     return invitation;
@@ -1304,7 +1351,7 @@ export class TreeService {
     invitationId: string,
     requestedById: string,
   ) {
-    const tree = await this.getTreeForInvitation(treeId, requestedById);
+    const { tree, inviter } = await this.getTreeForInvitation(treeId, requestedById);
     const invitation = await this.treeRepository.findInvitationById(treeId, invitationId);
 
     if (!invitation) {
@@ -1325,17 +1372,13 @@ export class TreeService {
       throw new InvitationExpiredError();
     }
 
-    const inviter = await this.treeRepository.findUserById(invitation.invitedById);
-    if (!inviter) {
-      throw new UserNotFoundError();
-    }
 
     assertEmailDeliveryConfigured();
     const invitationUrl = this.getInvitationUrl(invitation.token);
     await this.sendContributorInvitationEmail(
       invitation,
       tree.name,
-      inviter.name,
+      inviter,
       invitationUrl,
     );
 
@@ -1347,7 +1390,7 @@ export class TreeService {
     invitationId: string,
     requestedById: string,
   ) {
-    const tree = await this.getTreeForInvitation(treeId, requestedById);
+    const { tree, inviter } = await this.getTreeForInvitation(treeId, requestedById);
     const invitation = await this.treeRepository.findInvitationById(treeId, invitationId);
     if (!invitation || invitation.kind !== InvitationKind.NODE_LINK) {
       throw new InvitationNotFoundError();
@@ -1364,14 +1407,11 @@ export class TreeService {
       throw new InvitationExpiredError();
     }
 
-    const inviter = await this.treeRepository.findUserById(invitation.invitedById);
-    if (!inviter) throw new UserNotFoundError();
-
     assertEmailDeliveryConfigured();
     await this.sendContributorInvitationEmail(
       invitation,
       tree.name,
-      inviter.name,
+      inviter,
       this.getInvitationUrl(invitation.token),
     );
     return invitation;

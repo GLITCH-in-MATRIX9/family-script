@@ -25,29 +25,33 @@ export type UserTreeState =
 export async function getUserTreeState(
   userId: string,
   preferredTreeId?: string | null,
+  ownOnly = false,
 ): Promise<UserTreeState> {
   const repo = new TreeRepository(prisma);
+  const hasConnection = async (treeId:string) => !!(await prisma.treeConnection.findFirst({
+    where:{userId,local:{treeId,deletedAt:null},remote:{deletedAt:null,tree:{isArchived:false,deletedAt:null,members:{some:{userId}}}}},
+    select:{localId:true}
+  }));
 
   // 1. explicit choice
   if (preferredTreeId) {
     const preferred = await repo.findAccessibleById(preferredTreeId, userId);
-    if (preferred && (preferred.ownerId !== userId || (await repo.countNodes(preferred.id)) >= 2)) {
+    if (preferred && (preferred.ownerId !== userId || (await repo.countNodes(preferred.id)) >= 2 || await hasConnection(preferred.id))) {
       return { status: "ready", treeId: preferred.id };
     }
   }
 
   // 2. own tree, if finished
   const owned = (await repo.findByOwner(userId)).find((t) => !t.isArchived) ?? null; // newest first
-  const ownedNodeCount = owned ? await repo.countNodes(owned.id) : 0;
-  if (owned && ownedNodeCount >= 2) return { status: "ready", treeId: owned.id };
+  const ownedNodes = owned ? await repo.findNodesByTree(owned.id) : []; // oldest first
+  if (owned && (ownedNodes.length >= 2 || await hasConnection(owned.id))) return { status: "ready", treeId: owned.id };
 
   // 3. a tree the user joined
-  const joined = (await repo.findByMember(userId)).find((t) => t.ownerId !== userId) ?? null;
+  const joined = ownOnly ? null : (await repo.findByMember(userId)).find((t) => t.ownerId !== userId) ?? null;
   if (joined) return { status: "ready", treeId: joined.id };
 
   if (!owned) return { status: "new" };
 
-  const ownedNodes = await repo.findNodesByTree(owned.id); // oldest first; incomplete trees have fewer than two
   const me = ownedNodes.find((n) => n.linkedUserId === userId) ?? ownedNodes[0] ?? null;
   return { status: "incomplete", treeId: owned.id, meNodeId: me?.id ?? null };
 }

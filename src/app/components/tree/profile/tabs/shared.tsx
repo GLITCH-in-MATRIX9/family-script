@@ -10,6 +10,7 @@ export type TabContext = {
   model: TreeModel;
   rels: ApiRelationship[];
   profile: ProfileState | null;
+  canEdit: boolean;
   readOnly: boolean;
   onRetryProfile: () => void;
   onEdit: () => void;

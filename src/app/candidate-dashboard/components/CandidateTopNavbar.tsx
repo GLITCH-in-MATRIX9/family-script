@@ -1,5 +1,10 @@
 "use client";
 
+import InvitationBanner from "@/app/components/tree/InvitationBanner";
+import InviteButton from "@/app/components/tree/InviteButton";
+import { useMobileTree } from "@/app/components/tree/MobileTree";
+import MobileNavigation from "./MobileNavigation";
+import styles from "./MobileNavigation.module.css";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -30,6 +35,7 @@ export default function CandidateTopNavbar({
   const [messagesOpen, setMessagesOpen] = useState(false);
   const [messagesSeen, setMessagesSeen] = useState(false);
   const { collapsed } = useCandidateNavigation();
+  const mobileTree = useMobileTree();
   const pathname = usePathname();
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const messagesPanelRef = useRef<HTMLDivElement>(null);
@@ -73,12 +79,14 @@ export default function CandidateTopNavbar({
 
   return (
     <header
-      className={`fixed right-0 top-0 ${messagesOpen || messagesSeen ? "z-[1100]" : "z-[950]"} h-[64px] border-b border-[#241f1a]/8 bg-[#fdfcf8] transition-[left] duration-300 max-sm:left-[72px] ${
+      className={`${styles.header} fixed right-0 top-0 ${messagesOpen || messagesSeen ? "z-[1100]" : "z-[950]"} h-[64px] border-b border-[#241f1a]/8 bg-[#fdfcf8] transition-[left] duration-300 max-sm:left-[72px] ${
         collapsed ? "left-[72px]" : "left-[248px] max-lg:left-[72px]"
       }`}
     >
-      <div className="flex h-full items-center gap-3 px-6 max-lg:px-4 max-sm:px-3">
-        <label className="flex h-10 min-w-0 flex-1 items-center rounded-full border border-[#cbb9c0] bg-[#fbfaf7] px-4 text-[#7b6e72]">
+      <div className={`${styles.bar} flex h-full items-center gap-3 px-6 max-lg:px-4 max-sm:px-1 max-sm:gap-1`}>
+        {mobileTree && <MobileNavigation name={name} pathname={pathname} />}
+        <div className={`${styles.desktop} contents`}>
+        <label className="max-[480px]:hidden flex h-10 min-w-0 flex-1 items-center rounded-full border border-[#cbb9c0] bg-[#fbfaf7] px-4 text-[#7b6e72]">
           <FiSearch aria-hidden="true" className="size-4 shrink-0" />
           <span className="sr-only">Search dashboard</span>
           <input
@@ -89,16 +97,19 @@ export default function CandidateTopNavbar({
           <FiMic aria-hidden="true" className="size-4 shrink-0" />
         </label>
 
-        {pathname !== "/candidate-dashboard" && (
+        {(pathname !== "/tree" || mobileTree === false) && <InviteButton />}
+        {mobileTree === false && pathname !== "/candidate-dashboard" && (
           <Link
+            aria-label="Create"
             href="/tree?add=person"
-            className="futura-medium inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-[#6f1735] px-4 text-xs text-black shadow-sm transition-colors hover:bg-[#58102a] max-sm:px-3"
+            className="futura-medium inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-[#6f1735] px-4 text-xs !text-white shadow-sm transition-colors hover:bg-[#58102a] max-sm:px-3"
           >
             <FiPlus aria-hidden="true" className="size-4" />
             <span className="max-sm:hidden">Create</span>
           </Link>
         )}
 
+        </div>
         <button
           ref={messagesButtonRef}
           type="button"
@@ -116,9 +127,9 @@ export default function CandidateTopNavbar({
           <FiMessageCircle aria-hidden="true" className="size-5" />
         </button>
 
-        <InvitationInboxButton />
+        <InvitationBanner hidden={messagesOpen || profileOpen} />
 
-        <div ref={profileMenuRef} className="relative">
+        <div ref={profileMenuRef} className={`${styles.desktop} relative`}>
           <button
             type="button"
             aria-label="Open profile menu"

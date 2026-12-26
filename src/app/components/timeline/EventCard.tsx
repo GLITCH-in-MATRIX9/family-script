@@ -2,7 +2,7 @@ import { formatDate } from "@/lib/tree/profile-utils";
 import type { TimelineCategory, TimelineEventDto } from "@/lib/tree/timeline-events";
 import TimelineAvatar from "./TimelineAvatar";
 
-const CATEGORY_LABEL: Record<TimelineCategory, string> = {
+export const CATEGORY_LABEL: Record<TimelineCategory, string> = {
   BIRTH: "Births",
   MARRIAGE: "Marriages",
   MIGRATION: "Migrations",
@@ -57,7 +57,7 @@ export default function EventCard({ id, event, onEdit }: { id: string; event: Ti
           <ul aria-label="Who was there" className="mt-4 flex flex-wrap gap-2">
             {event.participants.map((p) => (
               <li key={p.id} className="futura-medium flex items-center gap-2 rounded-full border border-white/15 py-1 pl-1 pr-3 text-[12px] text-soft-ivory">
-                <TimelineAvatar name={p.name} url={p.avatarUrl} size={22} />
+                <TimelineAvatar name={p.name} url={p.avatarUrl} deceased={p.deceased} size={22} />
                 {p.name}
               </li>
             ))}

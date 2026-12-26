@@ -22,7 +22,7 @@ export default function OverviewTab({
   person,
   node,
   profile,
-  readOnly,
+  canEdit,
   onRetryProfile,
   onSaveOverviewField,
 }: TabContext) {
@@ -76,7 +76,7 @@ export default function OverviewTab({
           <dt className="futura-medium text-[12px] uppercase tracking-[0.22em] text-soft-ivory/55">
             {label}
           </dt>
-          {node && !readOnly && !editing && (
+          {node && canEdit && !editing && (
             <ProfileIconButton
               label={`Edit ${label.toLowerCase()}`}
               onClick={() => beginEdit(field, value)}
