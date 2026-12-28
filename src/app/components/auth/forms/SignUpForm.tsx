@@ -1,4 +1,7 @@
 "use client";
+import PasswordMeter from "./PasswordMeter";
+import { passwordStrength } from "@/lib/auth/password-strength";
+
 import { withReturnPath } from "@/lib/auth/return-path";
 
 import Link from "next/link";
@@ -76,7 +79,8 @@ function PasswordField({
           value={value}
           onChange={(event) => onChange(event.target.value)}
           aria-invalid={Boolean(error)}
-          aria-describedby={error ? `${id}-error` : undefined}
+          autoComplete="new-password"
+          aria-describedby={id === "password" ? "password-strength" : error ? `${id}-error` : undefined}
           className={`futura-light h-12 w-full rounded-full border bg-transparent px-5 pr-12 text-[16px] text-soft-ivory outline-none placeholder:text-soft-ivory/75 focus:border-soft-ivory focus-visible:ring-2 focus-visible:ring-antique-gold ${error ? "border-[#ffb4b4]" : "border-soft-ivory/45"
             }`}
         />
@@ -115,6 +119,9 @@ export default function SignUpForm({callbackURL="/candidate-dashboard"}:{callbac
     null,
   );
 
+  const strength = passwordStrength(values.password, values);
+  const mismatch = values.password !== values.confirmPassword;
+
   function validate(): FieldErrors {
     const nextErrors: FieldErrors = {};
 
@@ -126,11 +133,11 @@ export default function SignUpForm({callbackURL="/candidate-dashboard"}:{callbac
       nextErrors.email = "Enter a valid email address.";
     }
 
-    if (values.password.length < 8) {
-      nextErrors.password = "Password must contain at least 8 characters.";
+    if (!strength.valid) {
+      nextErrors.password = strength.hint;
     }
 
-    if (values.confirmPassword !== values.password) {
+    if (mismatch) {
       nextErrors.confirmPassword = "Passwords do not match.";
     }
 
@@ -358,16 +365,16 @@ export default function SignUpForm({callbackURL="/candidate-dashboard"}:{callbac
         label="Password"
         value={values.password}
         visible={showPasswords}
-        error={errors.password}
         onChange={(value) => updateValue("password", value)}
         onToggle={() => setShowPasswords((visible) => !visible)}
       />
+      <PasswordMeter strength={strength} />
       <PasswordField
         id="confirmPassword"
         label="Confirm password"
         value={values.confirmPassword}
         visible={showPasswords}
-        error={errors.confirmPassword}
+        error={values.confirmPassword && mismatch ? "Passwords do not match." : undefined}
         onChange={(value) => updateValue("confirmPassword", value)}
         onToggle={() => setShowPasswords((visible) => !visible)}
       />
@@ -379,7 +386,7 @@ export default function SignUpForm({callbackURL="/candidate-dashboard"}:{callbac
       )}
       <button
         type="submit"
-        disabled={submitting}
+        disabled={submitting || socialLoading !== null || !strength.valid || mismatch}
         className="futura-light mt-1 h-12 rounded-full bg-soft-ivory text-[16px] text-dark-burgundy transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-antique-gold focus-visible:ring-offset-2 focus-visible:ring-offset-dark-burgundy disabled:cursor-not-allowed disabled:opacity-60"
       >
         {submitting ? "CREATING ACCOUNT..." : "SIGN UP"}

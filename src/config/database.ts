@@ -5,10 +5,7 @@ import { env } from "./env";
 // A2: Construct Prisma through one singleton so hot reloads do not create extra database connections.
 const prismaClientSingleton = () => {
   return new PrismaClient({
-    log:
-      env.NODE_ENV === "production"
-        ? ["warn", "error"]
-        : ["query", "warn", "error"],
+    log: ["warn", "error"],
   });
 };
 

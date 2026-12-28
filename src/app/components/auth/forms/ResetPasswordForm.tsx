@@ -1,4 +1,7 @@
 "use client";
+import PasswordMeter from "./PasswordMeter";
+import { passwordStrength } from "@/lib/auth/password-strength";
+
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
@@ -10,12 +13,14 @@ export default function ResetPasswordForm({ token }: { token: string }) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const strength = passwordStrength(password);
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
 
-    if (password.length < 8) {
-      setError("Password must contain at least 8 characters.");
+    if (!strength.valid) {
+      setError(strength.hint);
       return;
     }
 
@@ -65,6 +70,8 @@ export default function ResetPasswordForm({ token }: { token: string }) {
             {field === "password" ? "New password" : "Confirm new password"}
           </span>
           <input
+            autoComplete="new-password"
+            aria-describedby={field === "password" ? "password-strength" : undefined}
             type={showPasswords ? "text" : "password"}
             placeholder={field === "password" ? "New password" : "Confirm new password"}
             value={field === "password" ? password : confirmPassword}
@@ -87,10 +94,12 @@ export default function ResetPasswordForm({ token }: { token: string }) {
           )}
         </label>
       ))}
+      <PasswordMeter strength={strength} />
+      {confirmPassword && password !== confirmPassword && <p className="text-sm text-[#ffb4b4]">Passwords do not match.</p>}
       {error && <p role="alert" className="futura-light text-center text-[14px] leading-5 text-[#ffb4b4]">{error}</p>}
       <button
         type="submit"
-        disabled={submitting}
+        disabled={submitting || !strength.valid || password !== confirmPassword}
         className="futura-light h-12 rounded-full bg-soft-ivory text-[16px] text-dark-burgundy hover:opacity-90 focus-visible:ring-2 focus-visible:ring-antique-gold disabled:opacity-60"
       >
         {submitting ? "SAVING..." : "SAVE NEW PASSWORD"}
