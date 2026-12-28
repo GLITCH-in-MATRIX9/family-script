@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef } from "react";
 
 import Stage from "./Stage";
@@ -15,40 +16,34 @@ import Stage from "./Stage";
 
 const TILE_SIZE = 150;
 const RADIUS = 614.4;
-const STEP_DEG = 20;
+
 
 const FIRST_STEP_DELAY_MS = 200;
 const REST_MS = 800;
 const MOVE_MS = 300;
 
-/*
- * angle = clockwise degrees from the top of the circle.
- * flip  = Figma mirrors these tiles, so we do too.
- * Files live in /public/auth/wheel (see scripts/download-auth-assets.ps1).
- */
-const TILES = [
-  { angle: 0, flip: false },
-  { angle: 20, flip: false },
-  { angle: 40, flip: false },
-  { angle: 60, flip: false },
-  { angle: 80, flip: false },
-  { angle: 100, flip: false },
-  { angle: 120, flip: true },
-  { angle: 140, flip: true },
-  { angle: 160, flip: true },
-  { angle: 180, flip: false },
-  { angle: 200, flip: false },
-  { angle: 220, flip: false },
-  { angle: 240, flip: false },
-  { angle: 260, flip: true },
-  { angle: 280, flip: true },
-  { angle: 300, flip: true },
-  { angle: 320, flip: true },
-  { angle: 340, flip: true },
-].map((tile, index) => ({
-  ...tile,
-  src: `/auth/wheel/tile-${String(index).padStart(2, "0")}.png`,
-}));
+// Preserve the original filenames, including leading spaces and extension case.
+const photos = [
+  "  (1).jpeg",
+  "  (1).jpg",
+  "  (1).png",
+  "  (2).jpg",
+  "  (2).png",
+  "  (3).JPG",
+  "  (4).jpg",
+  "  (5).jpg",
+  "  (6).jpg",
+  "  (7).jpg",
+  "  (8).jpg",
+  "  (9).jpg",
+  "  (10).jpg",
+  "  (11).JPG",
+  "  (12).jpg",
+  "  (13).jpg",
+  "  (14).jpg",
+  "  (15).jpg",
+];
+const STEP_DEG = 360 / photos.length;
 
 /*
  * One full turn as Web Animations keyframes: for each of the 18 steps
@@ -56,7 +51,7 @@ const TILES = [
  * Transform animations run on the compositor thread, so they stay smooth
  * even if the main thread is busy.
  */
-const STEPS = 360 / STEP_DEG;
+const STEPS = photos.length;
 const CYCLE_MS = REST_MS + MOVE_MS;
 const TOTAL_MS = STEPS * CYCLE_MS;
 
@@ -117,27 +112,27 @@ export default function PhotoArc() {
             willChange: "transform",
           }}
         >
-          {TILES.map((tile) => (
+          {photos.map((file, index) => (
             <div
-              key={tile.src}
-              className="absolute rounded-[25px] border border-solid border-[rgba(255,255,255,0.7)] shadow-[-3px_7px_8.3px_2px_rgba(55,10,30,0.5)]"
+              key={file}
+              className="absolute rounded-[10px] border border-solid border-[rgba(255,255,255,0.7)] shadow-[-3px_7px_8.3px_2px_rgba(55,10,30,0.5)]"
               style={{
                 left: "50%",
                 top: "50%",
                 width: TILE_SIZE,
                 height: TILE_SIZE,
                 margin: `${-TILE_SIZE / 2}px 0 0 ${-TILE_SIZE / 2}px`,
-                transform: `rotate(${tile.angle}deg) translateY(-${RADIUS}px)${
-                  tile.flip ? " scaleX(-1)" : ""
-                }`,
+                transform: `rotate(${index * STEP_DEG}deg) translateY(-${RADIUS}px)`,
               }}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={tile.src}
+              <Image
+                src={`/auth/wheel/${encodeURIComponent(file)}`}
+                width={TILE_SIZE}
+                height={TILE_SIZE}
+                sizes="(max-width: 767px) 90px, 150px"
                 alt=""
                 draggable={false}
-                className="absolute inset-0 size-full rounded-[25px] object-cover"
+                className="absolute inset-0 size-full rounded-[inherit] object-cover"
               />
               <div className="absolute inset-[-1px] rounded-[inherit] shadow-[inset_9px_7px_4.7px_0px_rgba(233,231,218,0.41)]" />
             </div>

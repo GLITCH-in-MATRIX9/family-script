@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { FiCheckCircle, FiXCircle } from "react-icons/fi";
@@ -39,6 +39,44 @@ const MAX_PHOTOS = 5;
 const memoryField =
   "mt-1.5 block h-12 w-full min-w-0 rounded-[10px] border border-[#65223c] bg-[#312029] px-4 text-lg text-[#fff8f4] outline-none placeholder:text-white/45 focus:border-[#dc83a4]";
 
+function MemoryDateFields({ parts = [] }: { parts?: string[] }) {
+  return (
+    <div className="grid grid-cols-3 gap-3 sm:gap-5">
+      {["Year", "Month", "Date"].map((label, i) => (
+        <label key={label} className="min-w-0">
+          {label}
+          <input
+            name={label}
+            inputMode="numeric"
+            required={i === 0}
+            placeholder="Add"
+            pattern={i === 0 ? "[0-9]{4}" : "[0-9]{1,2}"}
+            maxLength={i === 0 ? 4 : 2}
+            defaultValue={parts[i] ?? ""}
+            className={memoryField}
+          />
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function readMemoryDate(data: FormData) {
+  const value = (key: string) => String(data.get(key) ?? "").trim();
+  const year = value("Year"),
+    month = value("Month"),
+    day = value("Date");
+  if (day && !month) return "Add a month before entering the day.";
+  const datePrecision: DatePrecision = day ? "DAY" : month ? "MONTH" : "YEAR";
+  const eventDate = dateInputToIso(
+    [year, month, day].filter(Boolean).join("-"),
+    datePrecision,
+  );
+  if (!eventDate || Number(year) < 1000 || Number(year) > 2100)
+    return "Enter a valid date with a year between 1000 and 2100.";
+  return { eventDate, datePrecision };
+}
+
 function MemoryEditor({
   treeId,
   event,
@@ -68,17 +106,9 @@ function MemoryEditor({
     if (busy) return;
     const data = new FormData(e.currentTarget);
     const value = (key: string) => String(data.get(key) ?? "").trim();
-    const year = value("Year"),
-      month = value("Month"),
-      day = value("Date");
-    if (day && !month) return setError("Add a month before entering the day.");
-    const datePrecision = day ? "DAY" : month ? "MONTH" : "YEAR";
-    const eventDate = dateInputToIso(
-      [year, month, day].filter(Boolean).join("-"),
-      datePrecision,
-    );
-    if (!eventDate || Number(year) < 1000 || Number(year) > 2100)
-      return setError("Enter a valid date with a year between 1000 and 2100.");
+    const parsed = readMemoryDate(data);
+    if (typeof parsed === "string") return setError(parsed);
+    const { eventDate, datePrecision } = parsed;
     if (!value("title")) return setError("Enter an event title.");
     setBusy(true);
     setError("");
@@ -121,23 +151,7 @@ function MemoryEditor({
         onSubmit={submit}
         className="futura-light space-y-2.5 p-5 text-base sm:p-6"
       >
-        <div className="grid grid-cols-3 gap-3 sm:gap-5">
-          {["Year", "Month", "Date"].map((label, i) => (
-            <label key={label} className="min-w-0">
-              {label}
-              <input
-                name={label}
-                inputMode="numeric"
-                required={i === 0}
-                placeholder="Add"
-                pattern={i === 0 ? "[0-9]{4}" : "[0-9]{1,2}"}
-                maxLength={i === 0 ? 4 : 2}
-                defaultValue={parts[i] ?? ""}
-                className={memoryField}
-              />
-            </label>
-          ))}
-        </div>
+        <MemoryDateFields parts={parts} />
         <label className="block">
           Event Type
           <select
@@ -292,7 +306,11 @@ function EventForm({treeId,event,people,lockedPersonId,rels,onSaved,onClose}: Pa
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (busy) return;
-    const eventDate = dateInputToIso(date, precision);
+    const parsed = derived
+      ? { eventDate: dateInputToIso(date, precision), datePrecision: precision }
+      : readMemoryDate(new FormData(e.currentTarget));
+    if (typeof parsed === "string") return setError(parsed);
+    const { eventDate, datePrecision } = parsed;
     if (!eventDate) { setError("Enter a valid date."); return; }
     setBusy(true); setError(null);
     try {
@@ -302,7 +320,7 @@ function EventForm({treeId,event,people,lockedPersonId,rels,onSaved,onClose}: Pa
         return;
       }
       const stored = saved.current ?? (event ? { id: event.id, participantIds: event.participants.map((p) => p.id) } : null);
-      const { eventId, anchorId } = await saveCustomEvent(treeId, stored, { title, description, category, eventDate, datePrecision: precision, location, destination, participantIds: ids });
+      const { eventId, anchorId } = await saveCustomEvent(treeId, stored, { title, description, category, eventDate, datePrecision, location, destination, participantIds: ids });
       saved.current = { id: eventId, participantIds: ids };
 
       const pending = [...photos];
@@ -343,16 +361,14 @@ function EventForm({treeId,event,people,lockedPersonId,rels,onSaved,onClose}: Pa
           ) : (
             <>
               <label className="block text-sm text-soft-ivory/75">Event title<input required autoFocus maxLength={255} value={title} onChange={(e) => setTitle(e.target.value)} className={input} placeholder="e.g. Moved to Calicut" /></label>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block text-sm text-soft-ivory/75">Category<select value={category} onChange={(e) => setCategory(e.target.value as TimelineCategory)} className={select}>{CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</select></label>
-                <label className="block text-sm text-soft-ivory/75">Date precision<select value={precision} onChange={(e) => { setPrecision(e.target.value as DatePrecision); setDate(""); }} className={select}><option value="YEAR">Year only</option><option value="MONTH">Month and year</option><option value="DAY">Exact date</option></select></label>
-              </div>
+              <label className="block text-sm text-soft-ivory/75">Category<select value={category} onChange={(e) => setCategory(e.target.value as TimelineCategory)} className={select}>{CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}</select></label>
+              <MemoryDateFields />
             </>
           )}
           {derived && (
             <label className="block text-sm text-soft-ivory/75">Date precision<select value={precision} onChange={(e) => { setPrecision(e.target.value as DatePrecision); setDate(""); }} className={select}><option value="YEAR">Year only</option><option value="MONTH">Month and year</option><option value="DAY">Exact date</option></select></label>
           )}
-          <label className="block text-sm text-soft-ivory/75">{dateLabel}<input required type={precision === "YEAR" ? "number" : precision === "MONTH" ? "month" : "date"} min={precision === "YEAR" ? "1000" : undefined} max={precision === "YEAR" ? "2100" : undefined} value={date} onChange={(e) => setDate(e.target.value)} className={`${input} [color-scheme:dark]`} /></label>
+          {derived && <label className="block text-sm text-soft-ivory/75">{dateLabel}<input required type={precision === "YEAR" ? "number" : precision === "MONTH" ? "month" : "date"} min={precision === "YEAR" ? "1000" : undefined} max={precision === "YEAR" ? "2100" : undefined} value={date} onChange={(e) => setDate(e.target.value)} className={`${input} [color-scheme:dark]`} /></label>}
 
           {!derived && <label className="block text-sm text-soft-ivory/75">Description<textarea rows={3} maxLength={10000} value={description} onChange={(e) => setDescription(e.target.value)} className={`${input} resize-y`} placeholder="What happened? Add the details your family remembers…" /></label>}
 

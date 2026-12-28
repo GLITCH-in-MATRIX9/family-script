@@ -418,11 +418,13 @@ export function buildTreeModel(
 }
 
 export function generationLabel(delta: number, hasVisibleMe = true) {
-  if (delta === 0) return hasVisibleMe ? "YOU" : "";
-  if (delta === -1) return "PARENTS";
-  if (delta < 0) return `${"GREAT-".repeat(-delta - 2)}GRANDPARENTS`;
-  if (delta === 1) return "CHILDREN";
-  return `${"GREAT-".repeat(delta - 2)}GRANDCHILDREN`;
+  if (delta === 0) return hasVisibleMe ? "Your generation" : "";
+  if (delta === -1) return "Parents & extended family";
+  if (delta === 1) return "Children & grandchildren";
+  const base = delta < 0 ? "grandparents" : "grandchildren";
+  const greats = Math.abs(delta) - 2;
+  if (!greats) return delta < 0 ? "Grandparents" : "Grandchildren";
+  return (greats === 1 ? "Great-" : greats + "× great-") + "\n" + base;
 }
 
 function ancestors(model: TreeModel, id: string, acc = new Set<string>()) {

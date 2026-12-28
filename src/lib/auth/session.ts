@@ -1,6 +1,16 @@
 import { auth } from "./server";
 import { prisma } from "@/config/database";
 
+function databaseHost() {
+  const url = process.env.DATABASE_URL;
+  if (!url) return "unset";
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "invalid";
+  }
+}
+
 export async function getSession() {
   try {
     const { data, error } = await auth.getSession();
@@ -96,7 +106,18 @@ export async function getSession() {
       },
     };
   } catch (error) {
-    console.error("Failed to retrieve auth session:", error);
+    if (error instanceof Error && error.name === "PrismaClientInitializationError") {
+      // Identify the failing runtime without logging a connection string.
+      console.error("[auth.database] " + JSON.stringify({
+        error: error.name,
+        environment: process.env.VERCEL_ENV ?? "unknown",
+        branch: process.env.VERCEL_GIT_COMMIT_REF ?? "unknown",
+        deployment: process.env.VERCEL_URL ?? "unknown",
+        databaseHost: databaseHost(),
+      }));
+    } else {
+      console.error("Failed to retrieve auth session:", error);
+    }
     return null;
   }
 }

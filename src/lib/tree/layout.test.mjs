@@ -98,11 +98,11 @@ for (const side of ["Mother", "Father"]) {
           model.people.map((p) => [p.id, generationLabel(p.gen - model.meGen)]),
         );
         for (const parent of ["Mother", "Father"]) {
-          assert.equal(labels.get(parent), "PARENTS");
-          assert.equal(labels.get(parent + "Grandmother"), "GRANDPARENTS");
-          assert.equal(labels.get(parent + "Grandfather"), "GRANDPARENTS");
+          assert.equal(labels.get(parent), "Parents & extended family");
+          assert.equal(labels.get(parent + "Grandmother"), "Grandparents");
+          assert.equal(labels.get(parent + "Grandfather"), "Grandparents");
         }
-        assert.equal(labels.get("greatGrandparent"), "GREAT-GRANDPARENTS");
+        assert.equal(labels.get("greatGrandparent"), "Great-\ngrandparents");
       }
     },
   );

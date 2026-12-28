@@ -7,7 +7,6 @@ import { MobileTreeNotice, useMobileTree } from "./MobileTree";
 import AddPersonModal from "./AddPersonModal";
 import { mergeBranches, type NameMatchCandidate, type TreeLink } from "@/lib/tree/merge";
 import { disconnectTree } from "@/app/tree/connections";
-import TreeMinimap, { type MinimapHandle } from "./TreeMinimap";
 import TreeTopBar from "./TreeTopBar";
 import RelationshipKey from "./RelationshipKey";
 import ProfilePanel from "./profile/ProfilePanel";
@@ -162,7 +161,6 @@ function TreeCanvas({
   const hostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<TreeEngine | null>(null);
   const layoutSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
-  const minimapRef = useRef<MinimapHandle>(null);
 
   const [data, setData] = useState<{
     base: { nodes: ApiNode[]; rels: ApiRelationship[] };
@@ -417,7 +415,6 @@ function TreeCanvas({
                 }
               });
             },
-            onViewChange: (snapshot) => minimapRef.current?.update(snapshot),
           },
           layout.offsets,
         );
@@ -476,8 +473,6 @@ function TreeCanvas({
     if (engineRef.current) engineRef.current.clearSelection();
     else handleSelect(null);
   }, [handleSelect]);
-
-  const navigateMinimap = useCallback((wx: number, wy: number) => engineRef.current?.panToWorld(wx, wy), []);
 
   const expanded = profileExpanded && !!selected;
   const compactPanel = !!selected && !expanded;
@@ -580,7 +575,7 @@ function TreeCanvas({
         );
       })()}
 
-      {readOnly ? <MobileTreeNotice /> : <>
+      {readOnly ? <MobileTreeNotice userId={userId} /> : <>
       <AutoHideTopBar keepOpen={createOpen}>
         <TreeTopBar
           treeId={treeId}
@@ -795,27 +790,6 @@ function TreeCanvas({
           expanded={expanded}
           onToggleExpanded={() => setProfileExpanded((v) => !v)}
         />
-      )}
-
-      {/*
-        Minimap: bottom-right, beside the profile panel when it is open. Hidden while the profile
-        is full screen, and while a side panel leaves no room for it (< lg). It sits above the
-        toolbar row on narrower screens so the two never overlap. It is hidden with CSS rather
-        than unmounted so it keeps its last snapshot.
-      */}
-      {model && (
-        <div
-          className={`absolute z-[5] ${
-            expanded
-              ? "hidden"
-              : compactPanel
-                ? "bottom-[5.75rem] max-lg:hidden"
-                : "bottom-28 sm:bottom-[5.75rem] lg:bottom-6"
-          }`}
-          style={{ right: "calc(var(--panel-w) + 1.5rem)" }}
-        >
-          <TreeMinimap ref={minimapRef} onNavigate={navigateMinimap} />
-        </div>
       )}
 
       {/* toolbar */}
