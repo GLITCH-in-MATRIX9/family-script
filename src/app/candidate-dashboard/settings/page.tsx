@@ -1,3 +1,4 @@
+import PasswordSettings from "./PasswordSettings";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -59,6 +60,7 @@ export default async function CandidateSettingsPage() {
             locale={profile.locale}
             timezone={profile.timezone}
           />
+          <PasswordSettings name={user.name} email={user.email} />
         </div>
       </div>
     </main>

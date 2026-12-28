@@ -11,7 +11,7 @@ import {
 
 import { relationshipLines } from "./relationship-lines";
 import { relationLabel } from "./profile-utils";
-import { COL_GAP, NODE_R, generationLabel, type Edge, type Person, type TreeModel } from "./layout";
+import { COL_GAP, NODE_R, ROW_GAP, generationLabel, type Edge, type Person, type TreeModel } from "./layout";
 import { cameraCenteredOn, viewportRect, type MinimapSnapshot } from "./minimap";
 
 const FONT = "Futura, Arial, sans-serif";
@@ -61,7 +61,6 @@ const COLORS = {
 
   name: 0xe9e7da,
   years: 0xc7afb9,
-  gutter: 0x8a6577,
 };
 
 type NodeView = {
@@ -97,10 +96,9 @@ export class TreeEngine {
   private wires = new Map<Edge["line"], Graphics>();
   private labelLayer = new Container();
   private edgeLabels = new Map<string, Text>();
-  private gutter = new Container();
   private views = new Map<string, NodeView>();
   private addHandles = new Map<string, Container>();
-  private gutterLabels = new Map<number, Text>();
+  private gutterLabels = new Map<number, HTMLDivElement>();
   private visible: Set<string> | null = null;
   private selected: string | null = null;
   private ready = false;
@@ -177,7 +175,7 @@ export class TreeEngine {
       this.world.addChild(graphic);
     }
     this.world.addChild(this.labelLayer);
-    stage.addChild(this.world, this.gutter);
+    stage.addChild(this.world);
 
     this.buildGutter();
     this.model.people.forEach((p) => this.createNode(p));
@@ -937,19 +935,25 @@ export class TreeEngine {
   // ----------------------------------------------------------------- gutter
 
   private buildGutter() {
-    const gens = [...new Set(this.model.people.map((p) => p.gen))];
-    for (const g of gens) {
-      const t = new Text({
-        text: generationLabel(g - this.model.meGen, this.model.hasVisibleMe),
-        style: { fontFamily: FONT, fontSize: 11, fill: COLORS.gutter, letterSpacing: 3 },
-        resolution: 2,
-      });
-      t.alpha = 0.55;
-      t.anchor.set(0, 0.5);
-      t.x = 28;
-      this.gutter.addChild(t);
-      this.gutterLabels.set(g, t);
-    }
+    const gutter = document.createElement("aside");
+    gutter.setAttribute("aria-label", "Family generations");
+    gutter.style.cssText = "position:absolute;inset:0 auto 0 0;z-index:1;pointer-events:none;user-select:none;overflow:hidden;width:124px";
+    const gens = [...new Set(this.model.people.map((p) => p.gen))].sort((a, b) => a - b);
+    gens.forEach((g, index) => {
+      const row = document.createElement("div");
+      row.style.cssText = "position:absolute;top:0;left:0;width:124px;padding:4px 18px 4px 12px;transform-origin:left center;background:linear-gradient(90deg,#180b15 0%,#180b15e6 75%,transparent);text-shadow:0 1px 3px #10070d";
+      const number = document.createElement("strong");
+      number.style.cssText = "display:block;font:700 15px/18px " + FONT + ";letter-spacing:1px;color:#efc36f";
+      number.textContent = "G" + (index + 1);
+      const caption = document.createElement("div");
+      caption.style.cssText = "white-space:pre-line;padding:3px 0 5px;border-bottom:1px solid #c5aab44d;color:#e1cbd5;font:12px/14px " + FONT;
+      caption.textContent = generationLabel(g - this.model.meGen, this.model.hasVisibleMe);
+      row.append(number, caption);
+      gutter.append(row);
+      this.gutterLabels.set(g, row);
+    });
+    this.host.append(gutter);
+    this.cleanup.push(() => gutter.remove());
   }
 
   private rowY(gen: number) {
@@ -960,8 +964,11 @@ export class TreeEngine {
   private syncGutter() {
     for (const [gen, label] of this.gutterLabels) {
       const y = this.rowY(gen);
-      label.visible = y !== null;
-      if (y !== null) label.y = this.world.y + y * this.world.scale.x;
+      label.hidden = y === null;
+      if (y === null) continue;
+      const scale = Math.min(1, ROW_GAP * this.world.scale.x / 66);
+      const top = this.world.y + y * this.world.scale.x;
+      label.style.transform = `translateY(calc(${top}px - 50%)) scale(${scale})`;
     }
   }
 

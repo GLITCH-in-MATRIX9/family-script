@@ -19,23 +19,42 @@ export function useMobileTree() {
   );
 }
 
-export function MobileTreeNotice() {
+const dismissedNotices = new Set<string>();
+
+export function MobileTreeNotice({ userId }: { userId: string }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const key = `fs-mobile-tree-notice:${userId}`;
+
+  function rememberDismissal() {
+    dismissedNotices.add(key);
+    try {
+      localStorage.setItem(key, "1");
+    } catch {
+      // The in-memory flag still covers navigation when storage is blocked.
+    }
+  }
+
   useEffect(() => {
+    if (dismissedNotices.has(key)) return;
+    try {
+      if (localStorage.getItem(key) === "1") return;
+    } catch {
+      // Storage may be unavailable in private browsing.
+    }
     const dialog = ref.current!;
     dialog.showModal();
     return () => dialog.close();
-  }, []);
+  }, [key]);
 
   return (
-    <dialog ref={ref} aria-labelledby="mobile-tree-title" aria-describedby="mobile-tree-message"
+    <dialog ref={ref} onCancel={rememberDismissal} aria-labelledby="mobile-tree-title" aria-describedby="mobile-tree-message"
       className="fixed inset-0 m-auto w-[min(360px,90vw)] rounded-3xl border border-white/15 bg-[#210d19] p-6 text-center text-soft-ivory shadow-2xl backdrop:bg-black/65 backdrop:backdrop-blur-sm">
       <FiMonitor aria-hidden className="mx-auto mb-4 size-8 text-[#efc887]" />
       <h2 id="mobile-tree-title" className="futura-medium text-xl">View only on mobile</h2>
       <p id="mobile-tree-message" className="mt-3 leading-relaxed text-white/75">
         You can explore your family tree and view profiles here. To add people or edit your tree, open Family Script on a laptop or desktop.
       </p>
-      <form method="dialog">
+      <form method="dialog" onSubmit={rememberDismissal}>
         <button className="mt-6 w-full rounded-full bg-[#811f47] py-3 text-white">View my tree</button>
       </form>
     </dialog>
